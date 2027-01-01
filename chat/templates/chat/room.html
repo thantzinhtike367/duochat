@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="my" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DuoChat - {{ room.name }}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'Padauk', 'sans-serif'] },
+                    colors: { brand: { 50: '#eef2ff', 100: '#e0e7ff', 500: '#6366f1', 600: '#4f46e5', 700: '#4338ca' } }
+                }
+            }
+        }
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Padauk:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-thumb { background: rgba(156, 163, 175, 0.35); border-radius: 10px; }
+        @keyframes recordPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.15); } }
+        .animate-record { animation: recordPulse 1.2s ease-in-out infinite; }
+        .app-height { height: 100dvh; }
+    </style>
+</head>
+<body class="bg-slate-200 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex items-center justify-center sm:p-4">
+    <input type="hidden" id="csrfToken" value="{{ csrf_token }}">
+
+    <div class="relative w-full max-w-md app-height sm:h-[88vh] sm:rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col border border-slate-200/80 dark:border-slate-800">
+        <header class="flex items-center justify-between px-4 py-3 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-100 dark:border-slate-800 z-10">
+            <div class="flex items-center gap-3">
+                <div class="relative">
+                    <div class="w-10 h-10 rounded-full bg-brand-600 text-white font-bold flex items-center justify-center">
+                        {% if request.user == room.user1 %}{{ room.user2.username|slice:":1"|upper }}{% else %}{{ room.user1.username|slice:":1"|upper }}{% endif %}
+                    </div>
+                    <span id="wsStatusDot" class="absolute bottom-0 right-0 w-3 h-3 bg-amber-400 border-2 border-white dark:border-slate-900 rounded-full"></span>
+                </div>
+                <div>
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="font-bold text-base leading-tight">
+                            {% if request.user == room.user1 %}{{ room.user2.username }}{% else %}{{ room.user1.username }}{% endif %}
+                        </h1>
+                        <i data-lucide="lock" class="w-3.5 h-3.5 text-emerald-500"></i>
+                    </div>
+                    <p id="wsStatusText" class="text-[11px] text-slate-500">ချိတ်ဆက်နေသည်...</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1">
+                <button onclick="initiateCall('voice')" class="p-2.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-brand-50 hover:text-brand-600 dark:hover:bg-slate-800 transition" title="Voice Call"><i data-lucide="phone" class="w-5 h-5"></i></button>
+                <button onclick="initiateCall('video')" class="p-2.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-brand-50 hover:text-brand-600 dark:hover:bg-slate-800 transition" title="Video Call"><i data-lucide="video" class="w-5 h-5"></i></button>
+                <button onclick="document.documentElement.classList.toggle('dark')" class="p-2.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition" title="Dark Mode">
+                    <i data-lucide="moon" class="w-5 h-5 block dark:hidden"></i>
+                    <i data-lucide="sun" class="w-5 h-5 hidden dark:block text-amber-400"></i>
+                </button>
+                <a href="{% url 'logout' %}" class="p-2.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-slate-800 transition" title="Log Out"><i data-lucide="log-out" class="w-5 h-5"></i></a>
+            </div>
+        </header>
+
+        <main id="chatContainer" class="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-slate-50 dark:bg-slate-950/50">
+            {% for msg in messages %}
+                {% if msg.sender == request.user %}
+                    <div class="flex flex-col items-end ml-auto max-w-[85%]">
+                        <div class="bg-gradient-to-br from-brand-500 to-brand-600 text-white px-4 py-2.5 rounded-2xl rounded-br-sm shadow-sm">
+                            {% if msg.voice_file %}
+                                <audio controls src="{{ msg.voice_file.url }}" class="h-9 max-w-[210px]"></audio>
+                            {% else %}
+                                <p class="text-sm leading-relaxed">{{ msg.text }}</p>
+                            {% endif %}
+                            <div class="flex items-center justify-end gap-1 mt-1">
+                                <span class="text-[10px] text-brand-100">{{ msg.timestamp|date:"g:i A" }}</span>
+                                <i data-lucide="check-check" class="w-3.5 h-3.5 text-brand-200 seen-icon"></i>
+                            </div>
+                        </div>
+                    </div>
+                {% else %}
+                    <div class="flex items-end gap-2 max-w-[85%]">
+                        <div class="bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 px-4 py-2.5 rounded-2xl rounded-bl-sm shadow-sm border border-slate-100 dark:border-slate-700/60">
+                            {% if msg.voice_file %}
+                                <audio controls src="{{ msg.voice_file.url }}" class="h-9 max-w-[210px]"></audio>
+                            {% else %}
+                                <p class="text-sm leading-relaxed">{{ msg.text }}</p>
+                            {% endif %}
+                            <span class="block text-[10px] text-slate-400 mt-1 text-right">{{ msg.timestamp|date:"g:i A" }}</span>
+                        </div>
+                    </div>
+                {% endif %}
+            {% endfor %}
+        </main>
+
+        <footer class="p-3 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800">
+            <div id="normalInputBar" class="flex items-center gap-2">
+                <input id="messageInput" type="text" placeholder="စာရိုက်ပါ..." oninput="handleTyping()" onkeydown="if(event.key==='Enter') sendMessage()" class="flex-1 bg-slate-100 dark:bg-slate-800 rounded-full px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-brand-500/40">
+                <button onclick="startRecording()" class="w-11 h-11 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-rose-500 flex items-center justify-center transition"><i data-lucide="mic" class="w-5 h-5"></i></button>
+                <button onclick="sendMessage()" class="w-11 h-11 rounded-full bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center transition"><i data-lucide="send" class="w-4 h-4"></i></button>
+            </div>
+
+            <div id="recordingBar" class="hidden items-center justify-between gap-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 rounded-full px-3 py-1.5">
+                <button onclick="cancelRecording()" class="p-2 text-slate-500 hover:text-rose-600"><i data-lucide="trash-2" class="w-5 h-5"></i></button>
+                <div class="flex items-center gap-2 flex-1">
+                    <span class="w-3 h-3 rounded-full bg-rose-500 animate-record"></span>
+                    <span id="recordTimer" class="text-sm font-semibold text-rose-600">0:00</span>
+                    <span class="text-xs text-rose-500">အသံသွင်းနေသည်...</span>
+                </div>
+                <button onclick="stopAndUploadRecording()" class="w-10 h-10 rounded-full bg-rose-500 text-white flex items-center justify-center"><i data-lucide="send" class="w-4 h-4"></i></button>
+            </div>
+        </footer>
+
+        <div id="callModal" class="hidden absolute inset-0 z-50 flex-col justify-between bg-slate-900 text-white">
+            <video id="remoteVideo" autoplay playsinline class="absolute inset-0 w-full h-full object-cover"></video>
+            <video id="localVideo" autoplay playsinline muted class="absolute top-16 right-4 w-28 h-40 object-cover rounded-2xl border-2 border-white/40 shadow-xl bg-slate-800 z-20"></video>
+            <div class="relative z-10 p-6 flex justify-between items-center bg-gradient-to-b from-black/70 to-transparent">
+                <span id="callStatus" class="text-sm font-medium bg-black/40 px-3 py-1 rounded-full">ချိတ်ဆက်နေသည်...</span>
+            </div>
+            <div class="relative z-10 p-8 flex items-center justify-center gap-5 bg-gradient-to-t from-black/80 to-transparent">
+                <button id="muteBtn" onclick="toggleMute()" class="p-4 rounded-full bg-white/20 hover:bg-white/30 transition"><i data-lucide="mic" class="w-6 h-6"></i></button>
+                <button id="camBtn" onclick="toggleCamera()" class="hidden p-4 rounded-full bg-white/20 hover:bg-white/30 transition"><i data-lucide="video" class="w-6 h-6"></i></button>
+                <button onclick="endCall(true)" class="p-4 rounded-full bg-rose-500 hover:bg-rose-600 shadow-lg transition"><i data-lucide="phone-off" class="w-6 h-6"></i></button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        const roomName = "{{ room.name }}";
+        const currentUser = "{{ request.user.username }}";
+        const csrfToken = document.getElementById('csrfToken').value;
+        const chatContainer = document.getElementById('chatContainer');
+        const messageInput = document.getElementById('messageInput');
+        const statusTextEl = document.getElementById('wsStatusText');
+        let typingTimeout = null;
+        let lastTypingSent = 0;
+
+        function scrollToBottom() { chatContainer.scrollTop = chatContainer.scrollHeight; }
+        scrollToBottom();
+
+        const wsProtocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+        const chatSocket = new WebSocket(`${wsProtocol}${window.location.host}/ws/chat/${roomName}/`);
+
+        chatSocket.onopen = () => {
+            document.getElementById('wsStatusDot').className = 'absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-white dark:border-slate-900 rounded-full';
+            statusTextEl.textContent = 'ချိတ်ဆက်ပြီး • Online';
+            chatSocket.send(JSON.stringify({ type: 'seen' }));
+        };
+
+        chatSocket.onclose = () => {
+            document.getElementById('wsStatusDot').className = 'absolute bottom-0 right-0 w-3 h-3 bg-rose-500 border-2 border-white dark:border-slate-900 rounded-full';
+            statusTextEl.textContent = 'ချိတ်ဆက်မှု ပြတ်တောက်';
+        };
+
+        chatSocket.onmessage = async (e) => {
+            const data = JSON.parse(e.data);
+            if (data.type === 'chat_message') {
+                appendMessage(data.sender, data.text, null, data.time);
+                if (data.sender !== currentUser) chatSocket.send(JSON.stringify({ type: 'seen' }));
+            } else if (data.type === 'voice_note') {
+                appendMessage(data.sender, null, data.audio_url, data.time);
+                if (data.sender !== currentUser) chatSocket.send(JSON.stringify({ type: 'seen' }));
+            } else if (data.type === 'typing') {
+                statusTextEl.textContent = 'စာရိုက်နေသည်...';
+                clearTimeout(typingTimeout);
+                typingTimeout = setTimeout(() => { statusTextEl.textContent = 'ချိတ်ဆက်ပြီး • Online'; }, 1500);
+            } else if (data.type === 'seen') {
+                document.querySelectorAll('.seen-icon').forEach(i => { i.classList.remove('text-brand-200'); i.classList.add('text-sky-300'); });
+            } else if (data.type === 'webrtc_offer') {
+                await handleIncomingOffer(data);
+            } else if (data.type === 'webrtc_answer') {
+                if (peerConnection) await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer));
+                document.getElementById('callStatus').textContent = 'ချိတ်ဆက်ပြီးပါပြီ (Connected)';
+            } else if (data.type === 'ice_candidate') {
+                if (peerConnection && data.candidate) {
+                    try { await peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate)); } catch (err) {}
+                }
+            } else if (data.type === 'end_call') {
+                endCall(false);
+            }
+        };
+
+        function appendMessage(sender, text, audioUrl, time) {
+            const isMe = sender === currentUser;
+            const wrapper = document.createElement('div');
+            wrapper.className = isMe ? 'flex flex-col items-end ml-auto max-w-[85%]' : 'flex items-end gap-2 max-w-[85%]';
+            const bubble = document.createElement('div');
+            bubble.className = isMe
+                ? 'bg-gradient-to-br from-brand-500 to-brand-600 text-white px-4 py-2.5 rounded-2xl rounded-br-sm shadow-sm'
+                : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 px-4 py-2.5 rounded-2xl rounded-bl-sm shadow-sm border border-slate-100 dark:border-slate-700/60';
+
+            if (audioUrl) {
+                const audio = document.createElement('audio');
+                audio.controls = true;
+                audio.src = audioUrl;
+                audio.className = 'h-9 max-w-[210px]';
+                bubble.appendChild(audio);
+            } else {
+                const p = document.createElement('p');
+                p.className = 'text-sm leading-relaxed';
+                p.textContent = text;
+                bubble.appendChild(p);
+            }
+
+            if (isMe) {
+                const meta = document.createElement('div');
+                meta.className = 'flex items-center justify-end gap-1 mt-1';
+                meta.innerHTML = `<span class="text-[10px] text-brand-100">${time || ''}</span><i data-lucide="check-check" class="w-3.5 h-3.5 text-brand-200 seen-icon"></i>`;
+                bubble.appendChild(meta);
+            } else {
+                const t = document.createElement('span');
+                t.className = 'block text-[10px] text-slate-400 mt-1 text-right';
+                t.textContent = time || '';
+                bubble.appendChild(t);
+            }
+
+            wrapper.appendChild(bubble);
+            chatContainer.appendChild(wrapper);
+            lucide.createIcons();
+            scrollToBottom();
+        }
+
+        function handleTyping() {
+            const now = Date.now();
+            if (chatSocket.readyState === WebSocket.OPEN && now - lastTypingSent > 800) {
+                chatSocket.send(JSON.stringify({ type: 'typing' }));
+                lastTypingSent = now;
+            }
+        }
+
+        function sendMessage() {
+            const text = messageInput.value.trim();
+            if (!text || chatSocket.readyState !== WebSocket.OPEN) return;
+            chatSocket.send(JSON.stringify({ type: 'chat_message', text }));
+            messageInput.value = '';
+        }
+
+        let mediaRecorder = null, audioChunks = [], recordInterval = null, recordSeconds = 0;
+
+        async function startRecording() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                audioChunks = [];
+                mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+                mediaRecorder.start();
+                document.getElementById('normalInputBar').classList.add('hidden');
+                document.getElementById('recordingBar').classList.remove('hidden');
+                document.getElementById('recordingBar').classList.add('flex');
+                recordSeconds = 0;
+                document.getElementById('recordTimer').textContent = '0:00';
+                recordInterval = setInterval(() => {
+                    recordSeconds++;
+                    const m = Math.floor(recordSeconds / 60);
+                    const s = (recordSeconds % 60).toString().padStart(2, '0');
+                    document.getElementById('recordTimer').textContent = `${m}:${s}`;
+                }, 1000);
+            } catch (err) {
+                statusTextEl.textContent = 'Mic ခွင့်ပြုချက် (သို့) HTTPS လိုပါသည်';
+            }
+        }
+
+        function resetRecUI() {
+            clearInterval(recordInterval);
+            document.getElementById('recordingBar').classList.add('hidden');
+            document.getElementById('recordingBar').classList.remove('flex');
+            document.getElementById('normalInputBar').classList.remove('hidden');
+        }
+
+        function cancelRecording() {
+            if (mediaRecorder) { mediaRecorder.stop(); mediaRecorder.stream.getTracks().forEach(t => t.stop()); mediaRecorder = null; }
+            resetRecUI();
+        }
+
+        function stopAndUploadRecording() {
+            if (!mediaRecorder) return;
+            const duration = document.getElementById('recordTimer').textContent;
+            mediaRecorder.onstop = async () => {
+                const blob = new Blob(audioChunks, { type: 'audio/webm' });
+                const formData = new FormData();
+                formData.append('voice', blob, 'voice.webm');
+                formData.append('duration', duration);
+                const res = await fetch(`/api/room/${roomName}/upload-voice/`, {
+                    method: 'POST', headers: { 'X-CSRFToken': csrfToken }, body: formData
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    chatSocket.send(JSON.stringify({ type: 'voice_note', audio_url: data.audio_url, duration: data.duration, time: data.time }));
+                }
+                mediaRecorder.stream.getTracks().forEach(t => t.stop());
+                mediaRecorder = null;
+            };
+            mediaRecorder.stop();
+            resetRecUI();
+        }
+
+        let peerConnection = null, localStream = null, isMuted = false, isCamOff = false;
+        const rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+        async function setupPeerConnection(isVideo) {
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: isVideo });
+            document.getElementById('localVideo').srcObject = localStream;
+            document.getElementById('localVideo').classList.toggle('hidden', !isVideo);
+            document.getElementById('camBtn').classList.toggle('hidden', !isVideo);
+            document.getElementById('callModal').classList.remove('hidden');
+            document.getElementById('callModal').classList.add('flex');
+
+            peerConnection = new RTCPeerConnection(rtcConfig);
+            localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+            peerConnection.ontrack = e => { document.getElementById('remoteVideo').srcObject = e.streams[0]; };
+            peerConnection.onicecandidate = e => {
+                if (e.candidate) chatSocket.send(JSON.stringify({ type: 'ice_candidate', candidate: e.candidate }));
+            };
+        }
+
+        async function initiateCall(mode) {
+            const isVideo = mode === 'video';
+            document.getElementById('callStatus').textContent = 'ခေါ်ဆိုနေသည်...';
+            try {
+                await setupPeerConnection(isVideo);
+                const offer = await peerConnection.createOffer();
+                await peerConnection.setLocalDescription(offer);
+                chatSocket.send(JSON.stringify({ type: 'webrtc_offer', offer, mode }));
+            } catch (err) {
+                statusTextEl.textContent = 'Mic/Camera ဖွင့်မရပါ (HTTPS လိုသည်)';
+            }
+        }
+
+        async function handleIncomingOffer(data) {
+            const isVideo = data.mode === 'video';
+            document.getElementById('callStatus').textContent = 'ချိတ်ဆက်ပြီးပါပြီ (Connected)';
+            await setupPeerConnection(isVideo);
+            await peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer));
+            const answer = await peerConnection.createAnswer();
+            await peerConnection.setLocalDescription(answer);
+            chatSocket.send(JSON.stringify({ type: 'webrtc_answer', answer }));
+        }
+
+        function endCall(sendSignal) {
+            if (sendSignal) chatSocket.send(JSON.stringify({ type: 'end_call' }));
+            if (peerConnection) { peerConnection.close(); peerConnection = null; }
+            if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+            isMuted = false; isCamOff = false;
+            document.getElementById('muteBtn').classList.remove('bg-rose-500');
+            document.getElementById('camBtn').classList.remove('bg-rose-500');
+            document.getElementById('callModal').classList.add('hidden');
+            document.getElementById('callModal').classList.remove('flex');
+        }
+
+        function toggleMute() {
+            if (!localStream) return;
+            isMuted = !isMuted;
+            localStream.getAudioTracks().forEach(t => t.enabled = !isMuted);
+            const btn = document.getElementById('muteBtn');
+            btn.classList.toggle('bg-rose-500', isMuted);
+            btn.innerHTML = `<i data-lucide="${isMuted ? 'mic-off' : 'mic'}" class="w-6 h-6"></i>`;
+            lucide.createIcons();
+        }
+
+        function toggleCamera() {
+            if (!localStream) return;
+            isCamOff = !isCamOff;
+            localStream.getVideoTracks().forEach(t => t.enabled = !isCamOff);
+            const btn = document.getElementById('camBtn');
+            btn.classList.toggle('bg-rose-500', isCamOff);
+            btn.innerHTML = `<i data-lucide="${isCamOff ? 'video-off' : 'video'}" class="w-6 h-6"></i>`;
+            lucide.createIcons();
+        }
+    </script>
+</body>
+</html>
