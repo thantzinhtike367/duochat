@@ -105,3 +105,6 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# @login_required က /accounts/login/ အစား /login/ ကို ပို့ပေးရန်
+LOGIN_URL = '/login/'
