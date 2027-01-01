@@ -1,4 +1,9 @@
 Django
+
 channels
+
 daphne
+
 pillow
+
+whitenoise
