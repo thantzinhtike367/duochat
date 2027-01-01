@@ -142,3 +142,8 @@ MEDIA_ROOT = BASE_DIR / 'media'
 MEDIA_URL = '/media/'
 
 LOGIN_URL = '/admin/login/'
+
+CSRF_TRUSTED_ORIGINS = [
+    'https://duochat-lvy1.onrender.com',
+]
+
